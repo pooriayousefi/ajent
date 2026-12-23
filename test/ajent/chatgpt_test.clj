@@ -214,3 +214,71 @@
            (http/get (str redirect_uri "?state=" state "&" query))))
        #'http/post (fn [& _] (throw (AssertionError. "Unexpected exchange")))}
       #(is (thrown? Exception (oauth/login! "host" {:client "saved"}))))))
+
+(deftest distinct-callback-errors
+  (doseq [[params message] [[nil #"No browser callback"]
+                            [{"error" "access_denied"} #"access_denied"]
+                            [{"error" "do-not-log"} #"sign-in error"]
+                            [{"client_id" "issued"} #"missing its authorization code"]
+                            [{"code" "do-not-log"} #"issued client ID"]]]
+    (try
+      (#'oauth/callback-form params nil "verifier" "redirect")
+      (is false "Invalid callback accepted")
+      (catch clojure.lang.ExceptionInfo e
+        (is (re-find message (.getMessage e)))
+        (is (not (str/includes? (.getMessage e) "do-not-log")))))))
+
+(deftest fresh-authorization-after-invalid-grant
+  (let [tabs (atom []) forms (atom [])
+        open (fn [url]
+               (let [params (#'oauth/parse-query (.getRawQuery (URI. url)))
+                     n (count (swap! tabs conj params))]
+                 (is (<= n 2))
+                 (http/get (str (get params "redirect_uri") "?state=" (get params "state")
+                                "&code=synthetic-" n (when (= n 1) "&client_id=issued")))))
+        post (fn [_ opts]
+               (let [n (count (swap! forms conj (:form-params opts)))]
+                 (if (= n 1)
+                   {:status 400 :body "{\"error\":\"invalid_grant\",\"error_description\":\"private\"}"}
+                   {:status 200 :body (json/write-str {:id_token "identity" :token_type "Bearer"
+                                                       :access_token "access" :refresh_token "refresh"
+                                                       :scope "chatgpt.tokens.use.direct" :expires_in 3600})})))]
+    (with-redefs-fn {#'oauth/open-browser! open #'http/post post
+                     #'oauth/verify-id! (fn [_ _ nonce]
+                                         (is (= (get (second @tabs) "nonce") nonce))
+                                         {:sub "test"})}
+      (fn []
+        (let [printed (with-out-str (is (= "issued" (:client (oauth/login! "host" nil)))))]
+          (is (str/includes? printed "invalid_grant"))
+          (is (not (str/includes? printed "private"))))))
+    (is (= [oauth/registration "issued"] (mapv #(get % "client_id") @tabs)))
+    (is (= ["synthetic-1" "synthetic-2"] (mapv :code @forms)))
+    (is (= 2 (count (distinct (map :code_verifier @forms)))))
+    (doseq [[tab form] (map vector @tabs @forms)]
+      (is (= "issued" (:client_id form)))
+      (is (= (get tab "redirect_uri") (:redirect_uri form)))
+      (is (= (get tab "code_challenge") (#'oauth/challenge (:code_verifier form)))))))
+
+(deftest ignore-cookie-headers-on-token-requests
+  (let [server (com.sun.net.httpserver.HttpServer/create (java.net.InetSocketAddress. "127.0.0.1" 0) 0)
+        request (promise)
+        body (.getBytes "{\"error\":\"invalid_grant\"}" "UTF-8")]
+    (.createContext server "/api/accounts/oauth/token"
+      (reify com.sun.net.httpserver.HttpHandler
+        (handle [_ x]
+          (with-open [exchange x]
+            (deliver request (#'oauth/parse-query (slurp (.getRequestBody exchange))))
+            (.add (.getResponseHeaders exchange) "Set-Cookie"
+                  "synthetic=redacted; Expires=Wed, 23 Dec 2026 11:08:18 GMT; Secure; HttpOnly")
+            (.sendResponseHeaders exchange 400 (alength body))
+            (.write (.getResponseBody exchange) body)))))
+    (.start server)
+    (try
+      (is (= :none (:cookie-policy oauth/options)))
+      (is (false? (:decode-cookies oauth/options)))
+      (with-redefs [oauth/issuer (str "http://127.0.0.1:" (.getPort (.getAddress server)))]
+        (is (thrown-with-msg? clojure.lang.ExceptionInfo #"HTTP 400, invalid_grant"
+                              (#'oauth/exchange {:code "test+/=" :client_id "issued"}))))
+      (is (= {"code" "test+/=" "client_id" "issued" "resource" oauth/resource}
+             (deref request 1000 nil)))
+      (finally (.stop server 0)))))

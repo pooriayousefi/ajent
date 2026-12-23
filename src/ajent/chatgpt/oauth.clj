@@ -19,7 +19,10 @@
 (defn- challenge [^String verifier]
   (encode (.digest (MessageDigest/getInstance "SHA-256") (.getBytes verifier "US-ASCII"))))
 
-(def options {:throw-exceptions false :redirect-strategy :none :retry-handler (constantly false)
+;; Browser cookies stay in the browser. Disable both Apache's cookie store
+;; and clj-http's decoder so Set-Cookie values never reach parser warnings.
+(def options {:cookie-policy :none :decode-cookies false
+              :throw-exceptions false :redirect-strategy :none :retry-handler (constantly false)
               :connection-timeout 15000 :socket-timeout 30000 :as :text})
 
 (defn- document [url]
@@ -68,15 +71,23 @@
         (select-keys claims [:sub :email :iss])))
     (catch Exception _ (throw (ex-info "OpenAI ID token validation failed." {})))))
 
+(def ^:private expired-errors
+  #{"invalid_grant" "invalid_refresh_token" "token_expired" "refresh_token_expired"
+    "refresh_token_invalidated" "refresh_token_reused"})
+
 (defn- exchange [form]
   (let [r (http/post (str issuer "/api/accounts/oauth/token")
                      (assoc options :form-params (assoc form :resource resource)))
-        data (try (json/read-str (:body r) :key-fn keyword) (catch Exception _ nil))]
-    (when-not (and (= 200 (:status r)) data)
-      (throw (ex-info "OpenAI token exchange failed."
-                      {:expired (boolean (#{"invalid_grant" "invalid_refresh_token" "token_expired"
-                                            "refresh_token_expired" "refresh_token_invalidated"
-                                            "refresh_token_reused"} (:error data)))})))
+        data (try (json/read-str (:body r) :key-fn keyword) (catch Exception _ nil))
+        error (:error data)]
+    (when-not (and (= 200 (:status r)) (map? data) (nil? error))
+      ;; Avoid echoing response bodies, cookie headers or untrusted error text.
+      (let [code (if (or (expired-errors error)
+                         (#{"invalid_request" "invalid_client" "access_denied" "invalid_scope"
+                            "unauthorized_client" "unsupported_grant_type" "temporarily_unavailable"} error))
+                   error "unknown_error")]
+        (throw (ex-info (str "OpenAI token exchange failed (HTTP " (:status r) ", " code ").")
+                        {:expired (boolean (expired-errors code)) :code code :status (:status r)}))))
     data))
 
 (defn permitted? [scope]
@@ -131,13 +142,13 @@
         (let [uri (.getRequestURI x)
               params (try (parse-query (.getRawQuery uri)) (catch Exception _ nil))
               valid (and (= "GET" (.getRequestMethod x)) (= "/auth/callback" (.getPath uri))
-                         (= state (get params "state"))
-                         (or (get params "error") (seq (get params "code"))))
+                         (= state (get params "state")))
               data (.getBytes (if valid "Return to aJent to check sign-in." "Invalid callback.") "UTF-8")]
           (.set (.getResponseHeaders x) "Cache-Control" "no-store")
           (.sendResponseHeaders x (if valid 200 400) (alength data))
-          (.write (.getResponseBody x) data)
-          (when valid (deliver result params)))))))
+          (try
+            (with-open [out (.getResponseBody x)] (.write out data))
+            (finally (when valid (deliver result params)))))))))
 
 (defn- open-browser! [url]
   (println "Continue with ChatGPT in your browser. Authorize plan usage to enable inference.")
@@ -147,6 +158,26 @@
       (= "Mac OS X" (System/getProperty "os.name")) (.start (ProcessBuilder. ["open" url]))
       :else (.start (ProcessBuilder. ["xdg-open" url])))
     (catch Exception _ (throw (ex-info "Cannot open the system browser. Run aJent on a desktop." {})))))
+
+(defn- callback-form [params client verifier redirect]
+  (let [{:strs [code error client_id]} params
+        issued (or client_id client)]
+    (cond
+      (nil? params)
+      (throw (ex-info "No browser callback received within 3 minutes. Run ajent login again and use the newest tab." {}))
+      (= error "access_denied")
+      (throw (ex-info "OpenAI returned access_denied. No authorization code was exchanged." {}))
+      error
+      (throw (ex-info "OpenAI returned a sign-in error. Check the browser for details." {}))
+      (str/blank? code)
+      (throw (ex-info "The browser callback was missing its authorization code." {}))
+      (or (str/blank? issued) (= registration issued))
+      (throw (ex-info "OpenAI did not return an issued client ID for this registration." {}))
+      (and client (not= client issued))
+      (throw (ex-info "The browser returned a different registration. Check the selected account and workspace." {}))
+      :else
+      {:client_id issued :grant_type "authorization_code" :code code
+       :code_verifier verifier :redirect_uri redirect})))
 
 (defn- authorize [host client consent?]
   (let [server (HttpServer/create (InetSocketAddress. "127.0.0.1" 0) 0)
@@ -164,13 +195,7 @@
       (.createContext server "/auth/callback" (callback state result))
       (.start server)
       (open-browser! (str issuer "/api/accounts/authorize?" query))
-      (let [{:strs [code error client_id]} (deref result 180000 nil)
-            issued (or client_id client)]
-        (when (or error (str/blank? code) (str/blank? issued) (= registration issued)
-                  (and client (not= issued client)))
-          (throw (ex-info "Sign-in declined, incomplete or timed out." {})))
-        [nonce {:client_id issued :grant_type "authorization_code" :code code
-                :code_verifier verifier :redirect_uri redirect}])
+      [nonce (callback-form (deref result 180000 nil) client verifier redirect)]
       (finally (.stop server 0)))))
 
 (defn login! [host previous]
@@ -178,7 +203,13 @@
     (let [[nonce form] (authorize host client (:disabled previous))
           tokens (try (exchange form)
                       (catch clojure.lang.ExceptionInfo e
-                        (when-not (and retry? (:expired (ex-data e))) (throw e))))]
+                        (if (and retry? (= "invalid_grant" (:code (ex-data e))))
+                          (do
+                            (println "OpenAI rejected the first code (invalid_grant). Opening one new sign-in tab.")
+                            (println "Complete sign-in in the newest tab within 3 minutes. Ignore the earlier tab.")
+                            (flush)
+                            nil)
+                          (throw e))))]
       (if tokens
         (session tokens (:client_id form) nonce previous)
         (recur (:client_id form) false)))))
