@@ -1,0 +1,35 @@
+name: Publish aJent to Clojars
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/clojars.yml']
+permissions:
+  contents: read
+concurrency: clojars-release
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Publish aJent 2.4.0 to Clojars')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Leiningen
+        run: sudo apt-get update && sudo apt-get install -y leiningen
+      - name: Test and build the library
+        run: |
+          lein test
+          lein jar
+      - name: Deploy version 2.4.0
+        env:
+          CLOJARS_USERNAME: ${{ secrets.CLOJARS_USERNAME || 'pooriayousefi' }}
+          CLOJARS_PASSWORD: ${{ secrets.CLOJARS_TOKEN || secrets.CLOJARS_PASSWORD }}
+        run: |
+          test -f target/ajent-2.4.0.jar
+          if [ -z "$CLOJARS_PASSWORD" ]; then
+            echo "::error::Configure a scoped CLOJARS_TOKEN repository secret."
+            exit 1
+          fi
+          lein deploy clojars

@@ -4,7 +4,7 @@
             [clojure.string  :as str])
   (:import [java.net URI URISyntaxException]))
 
-(def ^:const version "2.4.0-SNAPSHOT")
+(def ^:const version "2.4.0")
 
 (def ^:private help-flags    #{"help" "--help" "-h"})
 (def ^:private version-flags #{"-v" "--version"})
