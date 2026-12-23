@@ -5,13 +5,13 @@
       "type": "openai-compatible",
       "api-key-env": "OPENAI_API_KEY",
       "mode": "online",
-      "default-model": "gpt-4o",
+      "default-model": "gpt-6-luna",
       "models": [
         {
           "model-name": "gpt-6-luna",
           "base-url": "https://api.openai.com/v1",
-          "temp": 0.7,
-          "max-tokens": 4096
+          "max-tokens": 4096,
+          "tool-reasoning-effort": "none"
         },
         {
           "model-name": "gpt-4o",

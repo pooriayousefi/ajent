@@ -42,6 +42,23 @@ For an existing checkout, initialize the nested submodules with
 aJent from the repository root so the `cfg/` files and relative server
 paths resolve. Type `exit` or `quit` to leave the console.
 
+### OpenAI
+
+Set `OPENAI_API_KEY` in the process environment. Use an API account with
+access to the selected model. Start with a chat-only session or use the
+second command after reviewing your configured MCP servers.
+
+```sh
+lein run --provider openai --model gpt-6-luna --no-tools
+lein run --provider openai --model gpt-6-luna --agent code-reviewer
+```
+
+The OpenAI adapter sends `max_completion_tokens` and authenticates with a
+Bearer token. The [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna)
+preset sends `reasoning_effort` set to `none` when tools are advertised,
+as required by Chat Completions. Without tools, the provider chooses the
+reasoning effort. The legacy GPT-4o entry is retained for compatibility.
+
 ### Chat without MCP
 
 For model-only sessions you can skip the native build and start with just

@@ -27,15 +27,17 @@
   "Only includes optional sampling params when they are explicitly configured —
    strict online providers reject unknown fields like top_k, while local
    servers happily accept them."
-  [{:keys [model-name temperature max-tokens top-p top-k seed response-format]
-    :or {temperature 0.7}}
+  [{:keys [model-name temperature max-tokens top-p top-k seed response-format
+            provider tool-reasoning-effort]}
    messages tools]
   (let [base-payload {:model       model-name
-                      :messages    messages
-                      :temperature temperature}]
+                      :messages    messages}]
     (cond-> base-payload
       (seq tools)     (assoc :tools tools)
-      max-tokens      (assoc :max_tokens max-tokens)
+      (some? temperature) (assoc :temperature temperature)
+      (and (seq tools) tool-reasoning-effort) (assoc :reasoning_effort tool-reasoning-effort)
+      max-tokens      (assoc (if (= "openai" provider) :max_completion_tokens :max_tokens)
+                             max-tokens)
       top-p           (assoc :top_p top-p)
       top-k           (assoc :top_k top-k)
       seed            (assoc :seed seed)

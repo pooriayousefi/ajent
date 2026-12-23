@@ -88,3 +88,20 @@
           (is false "Expected a provider exception")
           (catch clojure.lang.ExceptionInfo e
             (is (not (str/includes? (str (.getMessage e) (ex-data e)) "private")))))))))
+
+(deftest openai-request-contract
+  (with-redefs-fn {#'cli/environment-value {"OPENAI_API_KEY" "dummy"}
+                    #'http/post
+                    (fn [url {:keys [headers body]}]
+                      (is (= "https://api.openai.com/v1/chat/completions" url))
+                      (is (= "Bearer dummy" (get headers "Authorization")))
+                      (let [payload (json/read-str body :key-fn keyword)]
+                        (is (= 4096 (:max_completion_tokens payload)))
+                        (is (not (contains? payload :max_tokens)))
+                        (is (not (contains? payload :temperature)))
+                        (is (= (when (seq (:tools payload)) "none") (:reasoning_effort payload))))
+                      {:status 200 :body (json/write-str {:choices [{:message {:content "OK"}}]})})}
+    (fn []
+      (let [config (cli/parse-args ["--provider" "openai" "--model" "gpt-6-luna"])]
+        (doseq [schemas [[] [{:type "function" :function {:name "ping"}}]]]
+          (is (= "OK" (:content (llm/chat-completion config [] schemas)))))))))

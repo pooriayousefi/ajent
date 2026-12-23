@@ -61,7 +61,7 @@
       "\n" (row "Tools" (if (:no-tools config) "disabled" "MCP"))
       "\n" (row "Endpoint"    base-url)
       "\n" (row "Model"       model-name)
-      "\n" (row "Temperature" temperature)
+      "\n" (row "Temperature" (or temperature "provider default"))
       "\n" (row "API Key"     (if (str/blank? api-key) "none" "configured"))
       "\n" (row "Iterations"  (str max-iterations " / turn"))
       "\n" (row "History"     (str history-window " messages"))
@@ -100,7 +100,7 @@
   (let [{:keys [mode api-key-env default-model default-temp temp]} settings
         model (or (not-empty model-name) default-model)
         url (clean-url (:base-url settings))
-        temperature (if temp-str (parse-double temp-str) (or default-temp temp 0.7))
+        temperature (if temp-str (parse-double temp-str) (or default-temp temp (when-not (= provider-id "openai") 0.7)))
         online? (= :online mode)
         key (or (environment-value api-key-env)
                 (when online? (environment-value "AJENT_API_KEY")))]
@@ -117,7 +117,8 @@
             :when (contains? settings k)]
       (when-not (and (pos-int? (get settings k)) (<= (get settings k) Integer/MAX_VALUE))
         (fail! (str (name k) " must be a positive integer."))))
-    (when-not (and (number? temperature) (Double/isFinite (double temperature)))
+    (when-not (or (and (nil? temperature) (nil? temp-str))
+                  (and (number? temperature) (Double/isFinite (double temperature))))
       (fail! "Temperature must be a finite number."))
     (when (and (or online? api-key-env) (nil? key))
       (fail! (str "Missing API key. Set " (or api-key-env "AJENT_API_KEY")

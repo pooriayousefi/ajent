@@ -44,12 +44,12 @@
                                                      "OPENAI_API_KEY" "dummy"}
                        #'tools/get-tools (constantly [])}
         (fn []
-          (doseq [[id model] [["local" "gpt-oss-20b"] ["openai" "gpt-4o"]]]
+          (doseq [[id model] [["local" "gpt-oss-20b"] ["openai" "gpt-6-luna"]]]
             (let [settings (cli/parse-args ["--provider" id "--model" model "--temperature" "0"])
                   history (agent/run-agent (assoc settings :base-url url)
                                            "test" [{:role "user" :content "hi"}] 1)]
               (is (= "hello" (:content (last history))))))))
       (is (= [nil "Bearer dummy"] (mapv first @requests)))
-      (is (= ["gpt-oss-20b" "gpt-4o"] (mapv #(get-in % [1 :model]) @requests)))
+      (is (= ["gpt-oss-20b" "gpt-6-luna"] (mapv #(get-in % [1 :model]) @requests)))
       (is (every? #(zero? (get-in % [1 :temperature])) @requests))
       (finally (.stop server 0)))))
