@@ -237,9 +237,12 @@ When upgrading, merge the new Astra model entry into your external
 The standalone JAR includes JVM dependencies. It reads the external `cfg/`
 files and launches the compiled native tools from their configured paths.
 
-Once a version is published, add it to another Leiningen project's
-`:dependencies` using the version listed on
-[Clojars](https://clojars.org/org.clojars.pooriayousefi/ajent). For aJent 2.5.0:
+Download [aJent 2.5.0](https://github.com/pooriayousefi/ajent/releases/tag/2.5.0)
+for a prebuilt JAR. The ZIP includes the standalone JAR and configuration
+with an empty MCP registry. Build and configure native MCP servers separately.
+
+To use [aJent from Clojars](https://clojars.org/org.clojars.pooriayousefi/ajent)
+in another Leiningen project, add this entry to `:dependencies`:
 
 ```clojure
 [org.clojars.pooriayousefi/ajent "2.5.0"]

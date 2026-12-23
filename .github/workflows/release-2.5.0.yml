@@ -1,0 +1,73 @@
+name: GitHub release 2.5.0
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-2.5.0.yml']
+permissions:
+  contents: write
+concurrency: github-release-2.5.0
+jobs:
+  publish:
+    if: github.event.head_commit.message == 'Build and publish aJent 2.5.0 on GitHub'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      SOURCE: e2a1760eb944921c3f9798d09fadd8dfe082bcb2
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE }}
+          persist-credentials: false
+      - name: Build and smoke test the Java 17 distribution
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y leiningen
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          lein test
+          lein uberjar
+          mkdir -p dist/ajent-2.5.0/cfg
+          cp target/ajent.jar dist/ajent-2.5.0-standalone.jar
+          cp target/ajent.jar dist/ajent-2.5.0/
+          cp cfg/{ai_providers,system_prompts}.json dist/ajent-2.5.0/cfg/
+          echo '{"mcp_servers":[]}' > dist/ajent-2.5.0/cfg/mcp_servers.json
+          cp README.md dist/ajent-2.5.0/
+          if test -f LICENSE; then cp LICENSE dist/ajent-2.5.0/; fi
+          cd dist/ajent-2.5.0
+          java -jar ajent.jar --version | grep -F '2.5.0'
+          echo quit | java -jar ajent.jar --provider local --model gpt-oss-20b --no-tools | grep -F 'Goodbye!'
+          cd ..
+          zip -qr ajent-2.5.0.zip ajent-2.5.0
+          curl -fsSL --retry 3 https://repo.clojars.org/org/clojars/pooriayousefi/ajent/2.5.0/ajent-2.5.0.jar -o ajent-2.5.0.jar
+          jar tf ajent-2.5.0.jar | grep -Fx 'ajent/responses.clj'
+          sha256sum *.jar *.zip > SHA256SUMS
+      - name: Publish the exact Clojars source revision and verify downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          aJent 2.5.0 adds OpenAI Responses for GPT-6.3 Astra alongside the existing Chat Completions providers. Both use the same MCP execution loop.
+
+          **Quick start with Java 17 or newer**
+
+          Unzip `ajent-2.5.0.zip`, enter the extracted directory and start your local model server. The default endpoint is `http://127.0.0.1:8080/v1`.
+
+          ```sh
+          java -jar ajent.jar --provider local --model gpt-oss-20b --no-tools
+          ```
+
+          The ZIP includes configuration files and starts with an empty MCP registry. Native MCP servers are built separately. The standalone JAR includes JVM dependencies and needs external configuration. The smaller JAR is the library from Clojars.
+
+          ```clojure
+          [org.clojars.pooriayousefi/ajent "2.5.0"]
+          ```
+          NOTES
+          gh release create 2.5.0 --target "$SOURCE" --title 'aJent 2.5.0' --notes-file "$RUNNER_TEMP/notes.md" dist/*.jar dist/*.zip dist/SHA256SUMS
+          test "$(gh api repos/$GITHUB_REPOSITORY/commits/2.5.0 --jq .sha)" = "$SOURCE"
+          gh release view 2.5.0 --json url,assets --jq '.url, .assets[].name'
+          gh release download 2.5.0 --dir "$RUNNER_TEMP/downloads"
+          cd "$RUNNER_TEMP/downloads"
+          sha256sum -c SHA256SUMS
