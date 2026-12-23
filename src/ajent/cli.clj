@@ -4,7 +4,7 @@
             [clojure.string  :as str])
   (:import [java.net URI URISyntaxException]))
 
-(def ^:const version "2.6.0-SNAPSHOT")
+(def ^:const version "2.5.0")
 
 (def ^:private help-flags    #{"help" "--help" "-h"})
 (def ^:private version-flags #{"-v" "--version"})
@@ -30,14 +30,12 @@
    (str
     "aJent v" version " — agentic AI framework (offline + online LLM providers)\n\n"
     "Usage:\n"
-    "  ajent login [NAME] | accounts | models | usage | logout [NAME]\n"
-    "  ajent --provider chatgpt --model SLUG [--no-tools]\n"
     "  java -jar ajent.jar [--agent NAME] --provider NAME --model NAME [--temperature N]\n"
     "  java -jar ajent.jar local HOST [MODEL [TEMP]]\n"
     "  java -jar ajent.jar online PROVIDER [MODEL [TEMP]]\n\n"
     "  --agent NAME     Prompt in cfg/system_prompts.json (default: orchestrator)\n"
-    "  --provider NAME  chatgpt or a configured provider (required)\n"
-    "  --model NAME     Configured model or slug from ajent models (required)\n"
+    "  --provider NAME  Provider in cfg/ai_providers.json (required)\n"
+    "  --model NAME     Model configured for that provider (required)\n"
     "  --temperature N  Override model temperature\n"
     "  --no-tools      Skip MCP discovery and tool execution\n"
     "  --workspace DIR Default directory for file tools (sent to the model)\n"
@@ -166,29 +164,18 @@
         path providers/path]
     (when (or (nil? provider-name) (nil? model-name))
       (fail! "Both --provider and --model are required."))
-    ;; The chatgpt route is account-scoped and cannot inherit AJENT_API_KEY
-    ;; or endpoint overrides from a local configuration file.
-    (if (= "chatgpt" provider-name)
-      (do
-        (when (contains? options "--temperature")
-          (fail! "ChatGPT plan requests do not accept --temperature."))
-        {:provider "chatgpt" :mode :online :api "chatgpt-plan"
-         :base-url "https://api.openai.com/v1" :model-name model-name
-         :agent agent-name :workspace (get options "--workspace")
-         :no-tools (boolean (get options "--no-tools"))
-         :max-iterations 20 :history-window 20})
-      (let [provider (get (providers/configured-providers) provider-name)
-            model (providers/model-settings provider model-name)]
-        (when-not provider
-          (fail! (str "Unknown provider '" provider-name "' in " path)))
-        (when-not model
-          (fail! (str "Unknown model '" model-name "' for provider '" provider-name "'.")))
-        (resolve-common-config provider-name
-                               (assoc (merge provider model)
-                                      :agent agent-name :config-path path
-                                      :workspace (get options "--workspace")
-                                      :no-tools (boolean (get options "--no-tools")))
-                               model-name (get options "--temperature"))))))
+    (let [provider (get (providers/configured-providers) provider-name)
+          model (providers/model-settings provider model-name)]
+      (when-not provider
+        (fail! (str "Unknown provider '" provider-name "' in " path)))
+      (when-not model
+        (fail! (str "Unknown model '" model-name "' for provider '" provider-name "'.")))
+      (resolve-common-config provider-name
+                             (assoc (merge provider model)
+                                    :agent agent-name :config-path path
+                                    :workspace (get options "--workspace")
+                                    :no-tools (boolean (get options "--no-tools")))
+                             model-name (get options "--temperature")))))
 
 (defn parse-args [args]
   (let [[mode & more] args]

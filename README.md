@@ -10,98 +10,6 @@ provider, and model at startup. aJent discovers tools from the configured
 servers, sends their schemas to the model, and returns tool results to the
 model until it answers or reaches the turn limit.
 
-## 2.6.0 preview — use your ChatGPT plan from the terminal
-
-The development checkout adds a `chatgpt` provider for eligible accounts.
-The published 2.5.0 JAR still uses API keys for OpenAI. This preview has
-automated protocol tests. Live sign-in and model access depend on your
-account and workspace.
-
-| Provider | Authentication | Model selection |
-| --- | --- | --- |
-| `chatgpt` | Continue with ChatGPT and authorize plan usage | Run `ajent models` after signing in |
-| `openai` | API key with separate API billing | Choose a preset in `cfg/ai_providers.json` |
-| `local` | Your local inference server | Choose a configured local model |
-
-### First session on macOS or Linux
-
-From the checkout root, build the standalone JAR with Java 17+ and Leiningen.
-The launcher runs the JAR in an interactive terminal so the local passphrase
-can be read without echo. No native tools are required for this first session.
-
-```sh
-lein uberjar
-export PATH="$PWD/bin:$PATH"
-ajent login
-ajent models
-```
-
-At first login, create a **local aJent passphrase** of at least 12 characters.
-Use a unique passphrase. Enter your ChatGPT credentials only in the browser.
-Review the requested permissions and approve plan usage if you want to enable
-inference. Return to the terminal after the browser redirects to the loopback
-address. Run the following only if `ajent models` lists this exact slug.
-
-```sh
-ajent --provider chatgpt --model gpt-6.3-astra --no-tools
-```
-
-Otherwise substitute an available slug from the first column. Type `quit`
-to end the conversation. On Windows, use `java -jar target/ajent.jar` in
-place of `ajent` from the project root. Use the same form on any platform
-if the launcher isn't on your PATH.
-
-### Accounts, usage and tools
-
-| Command | Effect |
-| --- | --- |
-| `ajent accounts` | List local labels and show the active registration with an asterisk |
-| `ajent login work` | Add a named registration or reauthorize it and make it active |
-| `ajent login default` | Return to the original registration if you started with `ajent login` |
-| `ajent usage` | Print the [usage settings link](https://chatgpt.com/settings/usage) |
-| `ajent logout` | Attempt to revoke the active session and clear local tokens |
-| `ajent logout work` | Sign out a specific registration |
-
-Plan limits are shared. A usage-limit error stops the session. aJent never
-switches from `chatgpt` to paid API keys automatically. Manage access and
-credit settings in ChatGPT. If remote logout cannot be confirmed, disconnect
-aJent there. The local registration and host identifier remain for later login.
-
-The [credential vault](src/ajent/chatgpt/vault.clj) lives in
-`~/.ajent/sessions.p12`. Enter its passphrase once per CLI invocation that
-uses it. Keep it private. If you lose the passphrase, disconnect the app in
-ChatGPT settings before replacing the vault. Never share the vault or
-include it in a project.
-
-For tool use, follow the native build steps below and review
-[`cfg/mcp_servers.json`](cfg/mcp_servers.json) before removing `--no-tools`.
-aJent sends conversation history, tool schemas and results to OpenAI.
-Only enable trusted servers. The plan adapter streams text, waits for
-`response.completed`, then uses the same MCP approval and execution path
-as the other providers. A broken stream cannot dispatch partial calls.
-
-**Source guide.** Start with [OAuth and identity verification](src/ajent/chatgpt/oauth.clj),
-then follow [session renewal](src/ajent/chatgpt/session.clj),
-[model discovery and streamed responses](src/ajent/chatgpt/plan.clj) and the
-[protocol tests](test/ajent/chatgpt_test.clj). See OpenAI's
-[open-source integration guide](https://developers.openai.com/siwc/token-sharing-open-source)
-for eligibility and current preview restrictions.
-
-## New in 2.5.0 — GPT-6.3 Astra with MCP tools
-
-**Give [GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra)
-a code review task from your terminal.** With the Git and file servers enabled,
-Astra can inspect a diff, request the surrounding source, and use the results
-to explain a regression. aJent runs the tools, matches each result to its
-request, and sends the results back to Astra for the next step.
-
-Switch between Astra and a local model with the same persona and MCP
-configuration. aJent selects the OpenAI Responses API for Astra and keeps
-Chat Completions for existing providers.
-
-[Download aJent 2.5.0](https://github.com/pooriayousefi/ajent/releases/tag/2.5.0)
-· [Run Astra](#run-gpt-63-astra) · [Configure MCP servers](#mcp-servers)
-
 ## Quick start
 
 You need Java 17 or newer, Leiningen, Git, Make, and a C++20 compiler for the
@@ -134,41 +42,18 @@ For an existing checkout, initialize the nested submodules with
 aJent from the repository root so the `cfg/` files and relative server
 paths resolve. Type `exit` or `quit` to leave the console.
 
-### Run GPT-6.3 Astra
+### OpenAI
 
-Set `OPENAI_API_KEY` in your environment using an OpenAI API account with
-access to Astra. **OpenAI API usage is billed separately from ChatGPT Plus.**
-See [API pricing](https://openai.com/api/pricing/). Each tool round can
-trigger another model request.
-
-**Try a chat first.** With Java 17 or newer, unzip the release ZIP and run
-this command from the directory containing `ajent.jar` and `cfg/`. You can
-skip the native build and the local model server.
+Set `OPENAI_API_KEY` in the process environment. Use an API account with
+access to the selected model. Start with a chat-only session or use the
+second command after reviewing your configured MCP servers.
 
 ```sh
-java -jar ajent.jar --provider openai --model gpt-6.3-astra --no-tools
-```
-
-**Review a local change.** From a source checkout, build the servers as shown
-in [Quick start](#quick-start). Review [the MCP configuration](cfg/mcp_servers.json)
-and enable only the tools you want to expose. Tool results, including source
-code returned by file or Git tools, are sent to OpenAI.
-
-```sh
+lein run --provider openai --model gpt-6.3-astra --no-tools
 lein run --provider openai --model gpt-6.3-astra --agent code-reviewer
+lein run --provider openai --model gpt-6-luna --no-tools
+lein run --provider openai --model gpt-6-luna --agent code-reviewer
 ```
-
-Try this prompt from the repository root, replacing the path with your own.
-
-> Review the unstaged changes in /absolute/path/to/repository. Read the
-> surrounding functions where needed. Report the highest-risk regression
-> first, cite the file and line, and suggest one test that would catch it.
-> Leave the working tree unchanged.
-
-The release ZIP starts with an empty MCP registry. For tool access, configure
-your own servers or use the source checkout above.
-
-#### Tune Astra and follow a tool call
 
 The [Astra preset](cfg/ai_providers.json) selects `"api": "responses"`.
 It uses medium reasoning effort, a 16,384-token output budget (including
@@ -181,17 +66,6 @@ It sends the current history, including opaque reasoning items, with each
 request. Tool outputs are matched using `call_id`. aJent executes local MCP
 tools through its existing approval and dispatch code. OpenAI-hosted tools
 are outside this adapter's scope.
-
-For a worked example, the [round-trip test](test/ajent/responses_test.clj)
-simulates two function calls in one response. It checks that the next request
-contains the original items in order and returns the right result for each ID.
-
-### Other OpenAI models
-
-```sh
-lein run --provider openai --model gpt-6-luna --no-tools
-lein run --provider openai --model gpt-6-luna --agent code-reviewer
-```
 
 The [Chat Completions adapter](src/ajent/chat_completions.clj) remains the
 default for all entries without an `api` setting. For OpenAI it uses
@@ -243,8 +117,8 @@ MCP servers in `cfg/mcp_servers.json`.
    to continue. A final response or the iteration limit ends the turn.
 
 The console shows when aJent is waiting for the model, preparing and running
-tool calls, and receiving observations. API-key and local presets are
-non-streaming. ChatGPT plan sessions stream text. aJent applies a sliding history window and limits the size of
+tool calls, and receiving observations. Both APIs are
+non-streaming. aJent applies a sliding history window and limits the size of
 tool observations retained in context.
 
 The [mcp.clj](https://github.com/pooriayousefi/mcp.clj) dependency handles MCP
@@ -363,12 +237,9 @@ When upgrading, merge the new Astra model entry into your external
 The standalone JAR includes JVM dependencies. It reads the external `cfg/`
 files and launches the compiled native tools from their configured paths.
 
-Download [aJent 2.5.0](https://github.com/pooriayousefi/ajent/releases/tag/2.5.0)
-for a prebuilt JAR. The ZIP includes the standalone JAR and configuration
-with an empty MCP registry. Build and configure native MCP servers separately.
-
-To use [aJent from Clojars](https://clojars.org/org.clojars.pooriayousefi/ajent)
-in another Leiningen project, add this entry to `:dependencies`:
+Once a version is published, add it to another Leiningen project's
+`:dependencies` using the version listed on
+[Clojars](https://clojars.org/org.clojars.pooriayousefi/ajent). For aJent 2.5.0:
 
 ```clojure
 [org.clojars.pooriayousefi/ajent "2.5.0"]

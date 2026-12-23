@@ -2,9 +2,6 @@
   (:require [clojure.java.io :as io]
             [clojure.string :as str]
             [ajent.agent :as agent]
-            [ajent.chatgpt.plan :as plan]
-            [ajent.chatgpt.session :as session]
-            [ajent.chatgpt.vault :as vault]
             [ajent.cli   :as cli]
             [ajent.config :as config]
             [ajent.tools :as tools]))
@@ -56,8 +53,7 @@
                                (agent/run-agent config system-prompt new-history
                                                 (:max-iterations config))
                                (catch Exception e
-                                 (when (:stop-session (ex-data e)) (throw e))
-                                 (println (str "\nTurn stopped: "
+                                 (println (str "\n⚠️ Unhandled exception in agent execution: "
                                                (.getMessage e)))
                                  nil))]
           (if final-messages
@@ -66,29 +62,22 @@
               (recur window))
             (recur history)))))))
 
-(defn- start-chat [config]
-  (let [prompt (session-prompt config)]
-    (cli/print-banner)
-    (cli/print-startup-summary config)
-    (try
-      (when-not (:no-tools config)
-        (binding [tools/*provider-key-env* (:api-key-env config)]
-          (tools/get-tools)))
-      (println "\n  Ready. Type 'exit' or 'quit' to stop.")
-      (chat-loop config prompt)
-      (finally
-        (when-not (:no-tools config) (tools/close-connections!))))))
-
-(defn run [& args]
+(defn run
+  "Application entry point: resolve provider, connect MCP servers, and start chat."
+  [& args]
   (cond
     (cli/version-requested? args) (println (str "aJent " cli/version))
     (cli/help-requested? args) (cli/print-usage)
-    (= ["usage"] (vec args)) (println "Manage ChatGPT plan usage at" session/usage-url)
-    (= ["models"] (vec args)) (vault/with-password plan/list-models!)
-    (#{"login" "logout" "accounts"} (first args))
-    (vault/with-password #(session/command! args))
     :else
-    (let [config (cli/parse-args args)]
-      (if (= "chatgpt-plan" (:api config))
-        (vault/with-password #(start-chat (plan/prepare config)))
-        (start-chat config)))))
+    (let [config (cli/parse-args args)
+          system-prompt (session-prompt config)]
+      (cli/print-banner)
+      (cli/print-startup-summary config)
+      (try
+        (when-not (:no-tools config)
+          (binding [tools/*provider-key-env* (:api-key-env config)]
+            (tools/get-tools)))
+        (println "\n  Ready. Type 'exit' or 'quit' to stop.")
+        (chat-loop config system-prompt)
+        (finally
+          (when-not (:no-tools config) (tools/close-connections!)))))))

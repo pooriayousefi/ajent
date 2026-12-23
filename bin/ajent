@@ -1,9 +1,0 @@
-#!/bin/sh
-set -eu
-root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-cd "$root"
-if [ ! -f target/ajent.jar ]; then
-  echo 'Build the standalone JAR first with lein uberjar in the aJent checkout.' >&2
-  exit 1
-fi
-exec java -jar target/ajent.jar "$@"

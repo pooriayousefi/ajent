@@ -70,7 +70,7 @@
     (throw (ex-info "MCP server must define exactly one of command or url"
                     {:server name})))
   (let [options (cond-> {:timeout-ms (or (:timeout-ms server) (:timeout_ms server) 30000)
-                         :client-info {:name "aJent" :version "2.6.0-SNAPSHOT"}}
+                         :client-info {:name "aJent" :version "2.5.0"}}
                   command (assoc :command command :env (child-environment env))
                   url (assoc :url url)
                   cwd (assoc :cwd cwd)
