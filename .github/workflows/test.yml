@@ -1,0 +1,33 @@
+name: aJent runtime checks
+on:
+  push:
+    branches: [main, feature/chatgpt-plan]
+    paths: ['src/**', 'test/**', 'cfg/**', 'project.clj', 'bin/ajent', '.github/workflows/test.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and test without real credentials
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y leiningen
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          lein test
+          lein uberjar
+          bin/ajent --version
+          bin/ajent usage
+          echo quit | bin/ajent --provider local --model gpt-oss-20b --no-tools | grep -F 'Goodbye!'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ajent-cli
+          path: target/ajent.jar
+          if-no-files-found: error
+          retention-days: 14

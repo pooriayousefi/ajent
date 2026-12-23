@@ -1,5 +1,6 @@
 (ns ajent.agent
-  (:require [ajent.llm   :as llm]
+  (:require [ajent.chatgpt.plan :as plan]
+            [ajent.llm   :as llm]
             [ajent.tools :as tools]
             [clojure.data.json :as json]
             [clojure.string    :as str]))
@@ -76,19 +77,20 @@
 (defn run-agent
   "Run a single turn. Batch independent MCP calls and preserve response order."
   [config system-prompt messages max-iterations]
-  (let [schemas (if (:no-tools config) [] (tools/get-tools))]
+  (let [complete (if (= "chatgpt-plan" (:api config)) plan/complete llm/chat-completion)
+        schemas (if (:no-tools config) [] (tools/get-tools))]
     (loop [history (into [{:role "system" :content system-prompt}] messages)
            remaining max-iterations]
       (if-not (pos? remaining)
         (do (print-status "Turn stopped at the iteration limit.") history)
         (do
           (print-status "Reasoning... waiting for the model.")
-          (let [{:keys [content tool-calls message-meta]} (llm/chat-completion config history schemas)
+          (let [{:keys [content tool-calls message-meta streamed?]} (complete config history schemas)
                 ;; Store the provider's replay data on the message itself so
                 ;; trimming history also releases its associated API items.
                 assistant (cond-> (with-meta {:role "assistant" :content content} message-meta)
                             (seq tool-calls) (assoc :tool_calls tool-calls))]
-            (when-not (str/blank? content) (println content))
+            (when-not (or streamed? (str/blank? content)) (println content))
             (if (seq tool-calls)
               (do
                 (when (empty? schemas)
