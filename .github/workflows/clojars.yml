@@ -9,7 +9,7 @@ permissions:
 concurrency: clojars-release
 jobs:
   release:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Publish aJent 2.4.0 to Clojars')
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Publish aJent 2.5.0 to Clojars')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -22,14 +22,22 @@ jobs:
         run: |
           lein test
           lein jar
-      - name: Deploy version 2.4.0
+      - name: Deploy version 2.5.0
         env:
           CLOJARS_USERNAME: ${{ secrets.CLOJARS_USERNAME || 'pooriayousefi' }}
           CLOJARS_PASSWORD: ${{ secrets.CLOJARS_TOKEN || secrets.CLOJARS_PASSWORD }}
         run: |
-          test -f target/ajent-2.4.0.jar
+          test -f target/ajent-2.5.0.jar
           if [ -z "$CLOJARS_PASSWORD" ]; then
             echo "::error::Configure a scoped CLOJARS_TOKEN repository secret."
             exit 1
           fi
           lein deploy clojars
+
+      - name: Verify the published JAR
+        run: |
+          curl --fail --silent --show-error --retry 5 --retry-delay 5 --retry-all-errors \
+            https://repo.clojars.org/org/clojars/pooriayousefi/ajent/2.5.0/ajent-2.5.0.jar \
+            -o "$RUNNER_TEMP/ajent.jar"
+          jar tf "$RUNNER_TEMP/ajent.jar" | grep -Fx 'ajent/responses.clj'
+          jar tf "$RUNNER_TEMP/ajent.jar" | grep -Fx 'ajent/chat_completions.clj'

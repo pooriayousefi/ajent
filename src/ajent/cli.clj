@@ -4,7 +4,7 @@
             [clojure.string  :as str])
   (:import [java.net URI URISyntaxException]))
 
-(def ^:const version "2.4.0")
+(def ^:const version "2.5.0")
 
 (def ^:private help-flags    #{"help" "--help" "-h"})
 (def ^:private version-flags #{"-v" "--version"})
@@ -60,6 +60,7 @@
       "\n" (row "Mode" (some-> (:mode config) name))
       "\n" (row "Tools" (if (:no-tools config) "disabled" "MCP"))
       "\n" (row "Endpoint"    base-url)
+      "\n" (row "API"         (or (:api config) "chat-completions"))
       "\n" (row "Model"       model-name)
       "\n" (row "Temperature" (or temperature "provider default"))
       "\n" (row "API Key"     (if (str/blank? api-key) "none" "configured"))
@@ -120,6 +121,8 @@
     (when-not (or (and (nil? temperature) (nil? temp-str))
                   (and (number? temperature) (Double/isFinite (double temperature))))
       (fail! "Temperature must be a finite number."))
+    (when (and (= "responses" (:api settings)) (some? temperature))
+      (fail! "Use reasoning-effort instead of --temperature for this Responses preset."))
     (when (and (or online? api-key-env) (nil? key))
       (fail! (str "Missing API key. Set " (or api-key-env "AJENT_API_KEY")
                   (when (and online? api-key-env) " or AJENT_API_KEY") ".")))
@@ -182,3 +185,4 @@
       "local" (parse-local-args more)
       "online" (parse-online-args more)
       (parse-configured-args args))))
+

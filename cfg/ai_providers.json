@@ -18,6 +18,14 @@
           "base-url": "https://api.openai.com/v1",
           "temp": 0.7,
           "max-tokens": 4096
+        },
+        {
+          "model-name": "gpt-6.3-astra",
+          "api": "responses",
+          "base-url": "https://api.openai.com/v1",
+          "max-tokens": 16384,
+          "reasoning-effort": "medium",
+          "timeout": 300000
         }
       ]
     },

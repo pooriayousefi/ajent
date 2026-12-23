@@ -83,8 +83,10 @@
         (do (print-status "Turn stopped at the iteration limit.") history)
         (do
           (print-status "Reasoning... waiting for the model.")
-          (let [{:keys [content tool-calls]} (llm/chat-completion config history schemas)
-                assistant (cond-> {:role "assistant" :content content}
+          (let [{:keys [content tool-calls message-meta]} (llm/chat-completion config history schemas)
+                ;; Store the provider's replay data on the message itself so
+                ;; trimming history also releases its associated API items.
+                assistant (cond-> (with-meta {:role "assistant" :content content} message-meta)
                             (seq tool-calls) (assoc :tool_calls tool-calls))]
             (when-not (str/blank? content) (println content))
             (if (seq tool-calls)

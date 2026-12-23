@@ -1,5 +1,7 @@
 (ns ajent.llm
-  (:require [clj-http.client :as client]
+  (:require [ajent.chat-completions :as chat]
+            [ajent.responses :as responses]
+            [clj-http.client :as client]
             [clojure.data.json :as json]
             [clojure.string :as str]))
 
@@ -23,38 +25,6 @@
   (when-not (<= 200 status 299)
     (throw (ex-info (str "LLM provider returned HTTP " status) {:status status}))))
 
-(defn- build-request-payload
-  "Only includes optional sampling params when they are explicitly configured —
-   strict online providers reject unknown fields like top_k, while local
-   servers happily accept them."
-  [{:keys [model-name temperature max-tokens top-p top-k seed response-format
-            provider tool-reasoning-effort]}
-   messages tools]
-  (let [base-payload {:model       model-name
-                      :messages    messages}]
-    (cond-> base-payload
-      (seq tools)     (assoc :tools tools)
-      (some? temperature) (assoc :temperature temperature)
-      (and (seq tools) tool-reasoning-effort) (assoc :reasoning_effort tool-reasoning-effort)
-      max-tokens      (assoc (if (= "openai" provider) :max_completion_tokens :max_tokens)
-                             max-tokens)
-      top-p           (assoc :top_p top-p)
-      top-k           (assoc :top_k top-k)
-      seed            (assoc :seed seed)
-      response-format (assoc :response_format response-format))))
-
-(defn- extract-response [parsed-response]
-  (let [message     (get-in parsed-response [:choices 0 :message])
-        reasoning   (get message :reasoning_content) ; Zhipu GLM-4.5+, DeepSeek-R1, local reasoning models
-        content     (get message :content)
-        tool-calls  (get message :tool_calls)]
-    (when-not (and (or (nil? content) (string? content))
-                   (or (nil? tool-calls) (vector? tool-calls))
-                   (or (seq tool-calls) (not (str/blank? content))))
-      (throw (ex-info "Provider returned no usable assistant message." {})))
-    (cond-> {:content content :reasoning reasoning}
-      (seq tool-calls) (assoc :tool-calls tool-calls))))
-
 (def ^:private retryable-statuses #{429 500 502 503 504 529})
 
 (defn- backoff-ms [attempt]
@@ -65,15 +35,21 @@
 ;; ---------------------------------------------------------------------------
 
 (defn chat-completion
-  "Non-streaming chat completion against any OpenAI-compatible endpoint —
+  "Shared entry point for Chat Completions and Responses —
    local servers (llama.cpp, vLLM, Ollama, LM Studio) or online providers.
    Sends a Bearer token only when an API key is configured, and retries
    transient failures (429/5xx) with linear backoff."
   [config messages tools]
   (let [{:keys [base-url api-key timeout max-attempts]
          :or {timeout 120000 max-attempts 3}} config
-        endpoint (str base-url "/chat/completions")
-        payload  (build-request-payload config messages tools)
+        ;; Select a wire protocol per model, since a single provider can use
+        ;; both APIs. Never retry a failed request on a different endpoint.
+        [path encode decode] (case (:api config)
+                               "responses" ["/responses" responses/payload responses/extract]
+                               (nil "chat-completions") ["/chat/completions" chat/payload chat/extract]
+                               (throw (IllegalArgumentException. "Unknown provider API.")))
+        endpoint (str base-url path)
+        payload  (encode config messages tools)
         headers  (cond-> {"Content-Type" "application/json"}
                    (not (str/blank? api-key))
                    (assoc "Authorization" (str "Bearer " api-key)))
@@ -97,7 +73,7 @@
             (recur (inc attempt)))
           (do
             (ensure-success! resp)
-            (extract-response
+            (decode
              (try
                (json/read-str (body->str (:body resp)) :key-fn keyword)
                (catch Exception _

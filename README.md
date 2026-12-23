@@ -4,8 +4,8 @@
 
 <img width="1670" height="941" alt="Clojure agent orchestration runtime banner" src="https://github.com/user-attachments/assets/51583131-742a-4075-a60c-3a2bb7dd1f0e" />
 
-aJent is a Clojure/JVM agent runtime that connects an OpenAI-compatible Chat
-Completions endpoint to Model Context Protocol (MCP) tools. Select a persona,
+aJent is a Clojure/JVM agent runtime that connects OpenAI Responses and
+Chat Completions-compatible endpoints to Model Context Protocol (MCP) tools. Select a persona,
 provider, and model at startup. aJent discovers tools from the configured
 servers, sends their schemas to the model, and returns tool results to the
 model until it answers or reaches the turn limit.
@@ -49,12 +49,27 @@ access to the selected model. Start with a chat-only session or use the
 second command after reviewing your configured MCP servers.
 
 ```sh
+lein run --provider openai --model gpt-6.3-astra --no-tools
+lein run --provider openai --model gpt-6.3-astra --agent code-reviewer
 lein run --provider openai --model gpt-6-luna --no-tools
 lein run --provider openai --model gpt-6-luna --agent code-reviewer
 ```
 
-The OpenAI adapter sends `max_completion_tokens` and authenticates with a
-Bearer token. The [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna)
+The [Astra preset](cfg/ai_providers.json) selects `"api": "responses"`.
+It uses medium reasoning effort, a 16,384-token output budget (including
+reasoning), and a five-minute socket timeout. Change `reasoning-effort` in
+the model entry to `low`, `medium`, `high`, `xhigh` or `max`. Omit
+`--temperature` for Astra. Model access and billing depend on your API account.
+
+The [Responses adapter](src/ajent/responses.clj) requests `store: false`.
+It sends the current history, including opaque reasoning items, with each
+request. Tool outputs are matched using `call_id`. aJent executes local MCP
+tools through its existing approval and dispatch code. OpenAI-hosted tools
+are outside this adapter's scope.
+
+The [Chat Completions adapter](src/ajent/chat_completions.clj) remains the
+default for all entries without an `api` setting. For OpenAI it uses
+`max_completion_tokens`. The [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna)
 preset sends `reasoning_effort` set to `none` when tools are advertised,
 as required by Chat Completions. Without tools, the provider chooses the
 reasoning effort. The legacy GPT-4o entry is retained for compatibility.
@@ -94,7 +109,7 @@ MCP servers in `cfg/mcp_servers.json`.
 1. aJent loads the selected system prompt and model settings, starts or
    connects to the enabled MCP servers, and discovers their tools.
 2. It sends the prompt, conversation history, and tool schemas to the
-   configured model's `/chat/completions` endpoint.
+   configured endpoint (`/responses` or `/chat/completions`).
 3. If the model requests tools, aJent resolves each tool to its server. It
    checks whether the call requires approval before dispatching approved calls
    concurrently.
@@ -102,7 +117,7 @@ MCP servers in `cfg/mcp_servers.json`.
    to continue. A final response or the iteration limit ends the turn.
 
 The console shows when aJent is waiting for the model, preparing and running
-tool calls, and receiving observations. Chat Completions responses are
+tool calls, and receiving observations. Both APIs are
 non-streaming. aJent applies a sliding history window and limits the size of
 tool observations retained in context.
 
@@ -216,15 +231,18 @@ java -jar target/ajent.jar --version
 java -jar target/ajent.jar --provider local --model gpt-oss-20b
 ```
 
+When upgrading, merge the new Astra model entry into your external
+`cfg/ai_providers.json` if you maintain a custom copy.
+
 The standalone JAR includes JVM dependencies. It reads the external `cfg/`
 files and launches the compiled native tools from their configured paths.
 
 Once a version is published, add it to another Leiningen project's
 `:dependencies` using the version listed on
-[Clojars](https://clojars.org/org.clojars.pooriayousefi/ajent). For aJent 2.3.0:
+[Clojars](https://clojars.org/org.clojars.pooriayousefi/ajent). For aJent 2.5.0:
 
 ```clojure
-[org.clojars.pooriayousefi/ajent "2.3.0"]
+[org.clojars.pooriayousefi/ajent "2.5.0"]
 ```
 
 The Clojars artifact is the library JAR. Build the standalone JAR with
