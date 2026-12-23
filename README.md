@@ -13,7 +13,7 @@ model until it answers or reaches the turn limit.
 ## Quick start
 
 You need Java 17 or newer, Leiningen, Git, Make, and a C++20 compiler for the
-bundled servers. Start an OpenAI-compatible model server separately. The
+bundled servers. For offline use, start an OpenAI-compatible model server separately. The
 default local model entry expects `gpt-oss-20b` at `http://127.0.0.1:8080/v1`.
 Adjust the model name and endpoint in `cfg/ai_providers.json` to match your server.
 
@@ -24,6 +24,18 @@ make -C tools
 lein test
 lein run --agent orchestrator --provider local --model gpt-oss-20b
 ```
+
+For hosted inference, export `GROQ_API_KEY` in your shell and run the
+following from the same checkout. No local model server is needed.
+
+```sh
+lein run --provider groq --model openai/gpt-oss-120b --temperature 0.3
+```
+
+Run `lein run --help` to see configured models. Model IDs are examples.
+Check availability with your provider. Hosted models receive your prompts,
+history, tool definitions and tool results. Review enabled servers first.
+For fully offline use, select a local endpoint and use only local tools.
 
 For an existing checkout, initialize the nested submodules with
 `git submodule update --init --recursive` before building the tools. Run
@@ -70,7 +82,10 @@ Each model has a `model-name` and a full API `base-url`, including any
 version path. Set `temp` and `max-tokens` on the model entry as needed.
 For authenticated endpoints, set `api-key-env` on the provider or model
 and export that variable before launch. The model's setting takes precedence.
-aJent checks `AJENT_API_KEY` if the named environment variable is unset.
+Set `mode` to `online` for hosted APIs or `local` for local servers.
+Only online mode falls back to `AJENT_API_KEY`. Local servers receive
+credentials only when explicitly configured with their own `api-key-env`.
+There is no automatic failover to an online provider.
 
 Use `--provider NAME` and `--model NAME` to select the configured pair.
 Add a named prompt to `cfg/system_prompts.json` and select it with
@@ -117,9 +132,11 @@ section. Move `env` there as well. For a standard HTTP endpoint, put its host
 and port under `transports.http`. Legacy flat entries still work for custom
 URLs or headers when placed in `cfg/mcp_servers.json`.
 
-The old positional `local` and `online` commands still work with the legacy
-provider registry and optional root `providers.json`. Move custom models to
-`cfg/ai_providers.json` to select them with the current CLI.
+The positional commands use the same catalog. For example, run
+`lein run local http://127.0.0.1:8080 gpt-oss-20b` or `lein run online groq`.
+The latter uses `default-model` or the first listed model. The positional
+commands still accept an optional root `providers.json` for legacy overrides.
+Use `cfg/ai_providers.json` for settings shared by both command styles.
 
 ## Standalone JAR and library dependency
 

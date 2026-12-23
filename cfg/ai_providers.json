@@ -4,9 +4,17 @@
       "name": "openai",
       "type": "openai-compatible",
       "api-key-env": "OPENAI_API_KEY",
+      "mode": "online",
+      "default-model": "gpt-4o",
       "models": [
         {
           "model-name": "gpt-6-luna",
+          "base-url": "https://api.openai.com/v1",
+          "temp": 0.7,
+          "max-tokens": 4096
+        },
+        {
+          "model-name": "gpt-4o",
           "base-url": "https://api.openai.com/v1",
           "temp": 0.7,
           "max-tokens": 4096
@@ -17,6 +25,7 @@
       "name": "zai",
       "type": "openai-compatible",
       "api-key-env": "ZAI_API_KEY",
+      "mode": "online",
       "models": [
         {
           "model-name": "glm-4.7-flash",
@@ -30,6 +39,8 @@
       "name": "groq",
       "type": "openai-compatible",
       "api-key-env": "GROQ_API_KEY",
+      "mode": "online",
+      "default-model": "llama-3.3-70b-versatile",
       "models": [
         {
           "model-name": "openai/gpt-oss-120b",
@@ -42,12 +53,21 @@
           "base-url": "https://api.groq.com/openai/v1",
           "temp": 0.7,
           "max-tokens": 4096
+        },
+        {
+          "model-name": "llama-3.3-70b-versatile",
+          "base-url": "https://api.groq.com/openai/v1",
+          "temp": 0.7,
+          "max-tokens": 4096
         }
       ]
     },
     {
       "name": "local",
       "type": "openai-compatible",
+      "mode": "local",
+      "default-model": "qwen3:14b",
+      "max-tokens": 16384,
       "models": [
         {
           "model-name": "gpt-oss-20b",
@@ -64,6 +84,109 @@
         {
           "model-name": "gemma-4-12b",
           "base-url": "http://127.0.0.1:8082/v1",
+          "temp": 0.7,
+          "max-tokens": 4096
+        }
+      ]
+    },
+    {
+      "name": "ollama",
+      "type": "openai-compatible",
+      "mode": "local",
+      "default-model": "qwen3:8b",
+      "models": [
+        {
+          "model-name": "qwen3:8b",
+          "base-url": "http://localhost:11434/v1",
+          "temp": 0.7,
+          "max-tokens": 8192
+        }
+      ]
+    },
+    {
+      "name": "lmstudio",
+      "type": "openai-compatible",
+      "mode": "local",
+      "default-model": "local-model",
+      "models": [
+        {
+          "model-name": "local-model",
+          "base-url": "http://localhost:1234/v1",
+          "temp": 0.7,
+          "max-tokens": 8192
+        }
+      ]
+    },
+    {
+      "name": "zhipu",
+      "type": "openai-compatible",
+      "api-key-env": "ZHIPU_API_KEY",
+      "mode": "online",
+      "default-model": "glm-4.5",
+      "models": [
+        {
+          "model-name": "glm-4.5",
+          "base-url": "https://open.bigmodel.cn/api/paas/v4",
+          "temp": 0.7,
+          "max-tokens": 8192
+        }
+      ]
+    },
+    {
+      "name": "deepseek",
+      "type": "openai-compatible",
+      "api-key-env": "DEEPSEEK_API_KEY",
+      "mode": "online",
+      "default-model": "deepseek-chat",
+      "models": [
+        {
+          "model-name": "deepseek-chat",
+          "base-url": "https://api.deepseek.com/v1",
+          "temp": 0.7,
+          "max-tokens": 8192
+        }
+      ]
+    },
+    {
+      "name": "mistral",
+      "type": "openai-compatible",
+      "api-key-env": "MISTRAL_API_KEY",
+      "mode": "online",
+      "default-model": "mistral-large-latest",
+      "models": [
+        {
+          "model-name": "mistral-large-latest",
+          "base-url": "https://api.mistral.ai/v1",
+          "temp": 0.7,
+          "max-tokens": 4096
+        }
+      ]
+    },
+    {
+      "name": "together",
+      "type": "openai-compatible",
+      "api-key-env": "TOGETHER_API_KEY",
+      "mode": "online",
+      "default-model": "meta-llama/Llama-3.3-70B-Instruct-Turbo",
+      "models": [
+        {
+          "model-name": "meta-llama/Llama-3.3-70B-Instruct-Turbo",
+          "base-url": "https://api.together.xyz/v1",
+          "temp": 0.7,
+          "max-tokens": 4096
+        }
+      ]
+    },
+    {
+      "name": "openrouter",
+      "type": "openai-compatible",
+      "api-key-env": "OPENROUTER_API_KEY",
+      "mode": "online",
+      "default-model": "openai/gpt-4o",
+      "models": [
+        {
+          "model-name": "openai/gpt-4o",
+          "base-url": "https://openrouter.ai/api/v1",
           "temp": 0.7,
           "max-tokens": 4096
         }
