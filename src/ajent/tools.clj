@@ -51,6 +51,17 @@
         http? (assoc server :url url)))
     (when-not (false? (:enabled server)) server)))
 
+(def ^:dynamic *provider-key-env* nil)
+
+(defn- child-environment [env]
+  ;; ProcessBuilder inherits the JVM environment. Mask provider credentials
+  ;; before launch while allowing deliberate per-server settings.
+  (let [keys-to-mask (filter #(or (re-find #"(?i)_API_KEY$" %)
+                                  (= % *provider-key-env*))
+                             (keys (System/getenv)))]
+    (merge (zipmap keys-to-mask (repeat ""))
+           (into {} (map (fn [[k v]] [(name k) v])) env))))
+
 (defn- connect-server [{:keys [name command url cwd env headers] :as server}]
   (when-not (and (string? name) (not (str/blank? name)))
     (throw (ex-info "Every MCP server requires a non-empty name" {:server server})))
@@ -59,11 +70,10 @@
     (throw (ex-info "MCP server must define exactly one of command or url"
                     {:server name})))
   (let [options (cond-> {:timeout-ms (or (:timeout-ms server) (:timeout_ms server) 30000)
-                         :client-info {:name "aJent" :version "2.3.0"}}
-                  command (assoc :command command)
+                         :client-info {:name "aJent" :version "2.4.0-SNAPSHOT"}}
+                  command (assoc :command command :env (child-environment env))
                   url (assoc :url url)
                   cwd (assoc :cwd cwd)
-                  (seq env) (assoc :env env)
                   (seq headers) (assoc :headers headers))]
     (mcp/connect options)))
 

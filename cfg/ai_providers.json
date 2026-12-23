@@ -129,6 +129,13 @@
           "base-url": "https://open.bigmodel.cn/api/paas/v4",
           "temp": 0.7,
           "max-tokens": 8192
+        },
+        {
+          "model-name": "glm-4-plus",
+          "base-url": "https://open.bigmodel.cn/api/paas/v4",
+          "temp": 0.7,
+          "max-tokens": 4096,
+          "max-iterations": 40
         }
       ]
     },

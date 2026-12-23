@@ -1,4 +1,4 @@
-(defproject org.clojars.pooriayousefi/ajent "2.3.0"
+(defproject org.clojars.pooriayousefi/ajent "2.4.0-SNAPSHOT"
   :description "Clojure agent runtime for local and hosted language models, named personas, and MCP tools"
   :url "https://github.com/pooriayousefi/ajent"
   :license {:name "Eclipse Public License 2.0"

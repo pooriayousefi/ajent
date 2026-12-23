@@ -13,8 +13,18 @@
     :else :local))
 
 (defn configured-providers []
-  (into {} (for [p (:providers (config/read-json path))]
-             [(:name p) (assoc p :mode (provider-mode p))])))
+  (let [entries (:providers (config/read-json path))
+        valid-names? (fn [xs k]
+                       (and (vector? xs) (seq xs)
+                            (every? #(and (string? (k %)) (not (str/blank? (k %)))) xs)
+                            (apply distinct? (map k xs))))]
+    (when-not (valid-names? entries :name)
+      (throw (IllegalArgumentException. "Expected a nonempty array of uniquely named providers.")))
+    (into {} (for [{:keys [name models] :as p} entries]
+               (do
+                 (when-not (valid-names? models :model-name)
+                   (throw (IllegalArgumentException. (str "Invalid or duplicate models for " name))))
+                 [name (assoc p :mode (provider-mode p))])))))
 
 (defn model-settings [provider model-name]
   (some #(when (= model-name (:model-name %)) %) (:models provider)))

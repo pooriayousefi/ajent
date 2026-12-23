@@ -4,7 +4,7 @@
             [clojure.string  :as str])
   (:import [java.net URI URISyntaxException]))
 
-(def ^:const version "2.3.0")
+(def ^:const version "2.4.0-SNAPSHOT")
 
 (def ^:private help-flags    #{"help" "--help" "-h"})
 (def ^:private version-flags #{"-v" "--version"})
@@ -37,6 +37,8 @@
     "  --provider NAME  Provider in cfg/ai_providers.json (required)\n"
     "  --model NAME     Model configured for that provider (required)\n"
     "  --temperature N  Override model temperature\n"
+    "  --no-tools      Skip MCP discovery and tool execution\n"
+    "  --workspace DIR Default directory for file tools (sent to the model)\n"
     "  --help           Show this help\n\n"
     "Development: lein run --provider local --model gpt-oss-20b\n\n"
     "Configured providers and models:\n" (providers/provider-table))))
@@ -55,6 +57,8 @@
       (row "Agent"       (or agent "orchestrator"))
       "\n" (row "Provider"    provider)
       (when config-path (str "\n" (row "Provider file" config-path)))
+      "\n" (row "Mode" (some-> (:mode config) name))
+      "\n" (row "Tools" (if (:no-tools config) "disabled" "MCP"))
       "\n" (row "Endpoint"    base-url)
       "\n" (row "Model"       model-name)
       "\n" (row "Temperature" temperature)
@@ -106,6 +110,13 @@
       (fail! (str "No default model for '" provider-id "'. Specify a model.")))
     (when-not (endpoint-url? url)
       (fail! (str "Provider '" provider-id "' requires an absolute HTTP(S) base-url.")))
+    (when (and online? (not (str/starts-with? url "https://")))
+      (fail! "Online providers require HTTPS."))
+    (doseq [k [:max-iterations :max-observation-chars :history-window :max-attempts
+               :max-parallel-tools :timeout :max-tokens]
+            :when (contains? settings k)]
+      (when-not (and (pos-int? (get settings k)) (<= (get settings k) Integer/MAX_VALUE))
+        (fail! (str (name k) " must be a positive integer."))))
     (when-not (and (number? temperature) (Double/isFinite (double temperature)))
       (fail! "Temperature must be a finite number."))
     (when (and (or online? api-key-env) (nil? key))
@@ -133,13 +144,17 @@
     (resolve-common-config id (assoc provider :mode mode) model temp)))
 
 (defn- parse-configured-args [args]
-  (let [options (reduce (fn [parsed [flag value]]
-                          (when-not (contains? #{"--agent" "--provider" "--model" "--temperature"} flag)
-                            (fail! (str "Unknown option: " flag)))
-                          (when (or (str/blank? value) (str/starts-with? value "--"))
-                            (fail! (str flag " requires a value.")))
-                          (assoc parsed flag value))
-                        {} (partition-all 2 args))
+  (let [options (loop [[flag & more] args parsed {}]
+                  (cond
+                    (nil? flag) parsed
+                    (contains? parsed flag) (fail! (str "Duplicate option: " flag))
+                    (= "--no-tools" flag) (recur more (assoc parsed flag true))
+                    (#{"--agent" "--provider" "--model" "--temperature" "--workspace"} flag)
+                    (let [[value & tail] more]
+                      (when (or (str/blank? value) (str/starts-with? value "--"))
+                        (fail! (str flag " requires a value.")))
+                      (recur tail (assoc parsed flag value)))
+                    :else (fail! (str "Unknown option: " flag))))
         {agent-name "--agent" provider-name "--provider" model-name "--model"
          :or {agent-name "orchestrator"}} options
         path providers/path]
@@ -152,11 +167,16 @@
       (when-not model
         (fail! (str "Unknown model '" model-name "' for provider '" provider-name "'.")))
       (resolve-common-config provider-name
-                             (assoc (merge provider model) :agent agent-name :config-path path)
+                             (assoc (merge provider model)
+                                    :agent agent-name :config-path path
+                                    :workspace (get options "--workspace")
+                                    :no-tools (boolean (get options "--no-tools")))
                              model-name (get options "--temperature")))))
 
 (defn parse-args [args]
   (let [[mode & more] args]
+    (when (and (#{"local" "online"} mode) (> (count more) 3))
+      (fail! "Too many positional arguments. Use --provider and --model for named options."))
     (case mode
       "local" (parse-local-args more)
       "online" (parse-online-args more)

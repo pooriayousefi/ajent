@@ -13,7 +13,5 @@
                       1)
                     (catch Exception e
                       (println (str "\n❌ " (.getMessage e)))
-                      (when-let [data (ex-data e)]
-                        (println "Details:" data))
                       1))]
     (System/exit exit-code)))

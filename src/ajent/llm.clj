@@ -19,15 +19,9 @@
     (bytes? body)                                 (String. ^bytes body "UTF-8")
     :else                                         (str body)))
 
-(defn- ensure-success! [http-response]
-  (let [status (:status http-response)
-        body   (:body http-response)]
-    (when (>= status 400)
-      (throw
-       (ex-info (str "LLM provider returned status " status)
-                {:status status
-                 :body   (body->str body)}))))
-  http-response)
+(defn- ensure-success! [{:keys [status]}]
+  (when-not (<= 200 status 299)
+    (throw (ex-info (str "LLM provider returned HTTP " status) {:status status}))))
 
 (defn- build-request-payload
   "Only includes optional sampling params when they are explicitly configured —
@@ -52,12 +46,12 @@
         reasoning   (get message :reasoning_content) ; Zhipu GLM-4.5+, DeepSeek-R1, local reasoning models
         content     (get message :content)
         tool-calls  (get message :tool_calls)]
-    (if tool-calls
-      {:tool-calls tool-calls
-       :content    content
-       :reasoning  reasoning}
-      {:reasoning  reasoning
-       :content    content})))
+    (when-not (and (or (nil? content) (string? content))
+                   (or (nil? tool-calls) (vector? tool-calls))
+                   (or (seq tool-calls) (not (str/blank? content))))
+      (throw (ex-info "Provider returned no usable assistant message." {})))
+    (cond-> {:content content :reasoning reasoning}
+      (seq tool-calls) (assoc :tool-calls tool-calls))))
 
 (def ^:private retryable-statuses #{429 500 502 503 504 529})
 
@@ -86,7 +80,9 @@
                   :as                 :text
                   :throw-exceptions   false
                   :connection-timeout timeout
-                  :request-timeout    timeout}]
+                  :socket-timeout     timeout
+                  :redirect-strategy  :none
+                  :retry-handler      (constantly false)}]
     (loop [attempt 1]
       (let [resp   (client/post endpoint request)
             status (:status resp)]
@@ -99,7 +95,8 @@
             (recur (inc attempt)))
           (do
             (ensure-success! resp)
-            (-> (:body resp)
-                body->str
-                (json/read-str :key-fn keyword)
-                extract-response)))))))
+            (extract-response
+             (try
+               (json/read-str (body->str (:body resp)) :key-fn keyword)
+               (catch Exception _
+                 (throw (ex-info "Provider returned invalid JSON." {})))))))))))

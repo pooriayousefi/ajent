@@ -42,6 +42,36 @@ For an existing checkout, initialize the nested submodules with
 aJent from the repository root so the `cfg/` files and relative server
 paths resolve. Type `exit` or `quit` to leave the console.
 
+### Chat without MCP
+
+For model-only sessions you can skip the native build and start with just
+Java, Leiningen, and the configuration files. With a local server running:
+
+```sh
+lein run --provider local --model gpt-oss-20b --no-tools
+```
+
+For the original online-aJent setup, set `ZHIPU_API_KEY` in the environment
+and select the Zhipu model explicitly. This preset keeps the original
+4,096-token output budget and limit of 40 iterations per turn.
+
+```sh
+lein run --provider zhipu --model glm-4-plus --temperature 0.7 --no-tools
+```
+
+To use the original workbench with MCP enabled, build the tools first and run:
+
+```sh
+lein run --provider zhipu --model glm-4-plus --workspace "$HOME/OnlineaJentWorkbench"
+```
+
+The optional workspace is created if missing. Its absolute path is included
+in the system prompt. This guides file operations but does not restrict access.
+Use OS permissions or an isolated environment to enforce boundaries.
+With `--no-tools`, aJent ignores the workspace, skips MCP startup and rejects
+unexpected tool requests. The old REST `registry.txt` is not read. Configure
+MCP servers in `cfg/mcp_servers.json`.
+
 ## How a turn works
 
 1. aJent loads the selected system prompt and model settings, starts or
@@ -121,7 +151,30 @@ tools produces a startup error naming that server. Set `mcp_servers` to
 The shell entry sets `MCPXX_SHELL_ENABLED=1` under `transports.stdio.env`.
 Set both transport flags to `false` to skip the shell server. Tool operations
 run with the server process's permissions. The interactive approval check
-covers known destructive file operations and shell command patterns.
+prompts for every `run_command`, `delete_file` and `delete_directory` call.
+Other tools can have side effects. Enable only trusted servers with the
+permissions they need. The CLI masks inherited variables ending in
+`_API_KEY` and the selected provider key variable for stdio children.
+Explicit server environment settings take precedence. Other environment
+variables are inherited.
+
+### Runtime limits
+
+Set these optional values on a provider or model. Model settings take
+precedence. The table gives defaults for the flag-based CLI.
+
+| Setting | Default | Purpose |
+| --- | ---: | --- |
+| `timeout` | 120000 | Connection and socket inactivity timeouts in milliseconds |
+| `max-attempts` | 3 | Total attempts for HTTP 429, 500, 502, 503, 504 and 529 |
+| `max-parallel-tools` | 8 | Calls per batch, capped at 32 |
+| `max-iterations` | 20 | Model requests per turn, excluding HTTP retries |
+| `history-window` | 20 | Recent messages retained between turns |
+| `max-observation-chars` | 4000 | Characters retained per tool result before a truncation notice |
+
+Online endpoints require HTTPS. Use the final API base URL because redirects
+are disabled. A local provider can point to a network server. For offline
+operation, verify that all configured endpoints and tools stay local.
 
 ### Upgrading an older checkout
 

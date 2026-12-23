@@ -1,5 +1,6 @@
 (ns ajent.core
-  (:require [clojure.string :as str]
+  (:require [clojure.java.io :as io]
+            [clojure.string :as str]
             [ajent.agent :as agent]
             [ajent.cli   :as cli]
             [ajent.config :as config]
@@ -13,6 +14,18 @@
               (str "Unknown or empty agent prompt '" agent-name "' in " path))))
     (println "System prompts:" path)
     prompt))
+
+(defn- session-prompt [{:keys [agent workspace no-tools]}]
+  (let [prompt (build-system-prompt (or agent "orchestrator"))]
+    (cond
+      no-tools (str prompt "\nNo tools are available. Do not claim to have executed actions.")
+      workspace
+      (let [dir (.getCanonicalFile (io/file workspace))]
+        (java.nio.file.Files/createDirectories (.toPath dir)
+                                               (make-array java.nio.file.attribute.FileAttribute 0))
+        (str prompt "\nUse absolute paths for file and document operations."
+             " Resolve relative filenames under this default workspace: " (.getPath dir)))
+      :else prompt)))
 
 (defn- apply-sliding-window
   "Keeps the most recent N messages without splitting assistant tool calls from their responses."
@@ -42,11 +55,7 @@
                                (catch Exception e
                                  (println (str "\n⚠️ Unhandled exception in agent execution: "
                                                (.getMessage e)))
-                                 (when-let [data (ex-data e)]
-                                   (println "Error details:" data))
-                                 (conj new-history
-                                       {:role "assistant"
-                                        :content "I'm sorry, I encountered an unexpected error and couldn't process that request."})))]
+                                 nil))]
           (if final-messages
             (let [clean (filterv #(not= (:role %) "system") final-messages)
                   window (apply-sliding-window clean (:history-window config))]
@@ -61,12 +70,14 @@
     (cli/help-requested? args) (cli/print-usage)
     :else
     (let [config (cli/parse-args args)
-          system-prompt (build-system-prompt (:agent config "orchestrator"))]
+          system-prompt (session-prompt config)]
       (cli/print-banner)
       (cli/print-startup-summary config)
       (try
-        (tools/get-tools)
+        (when-not (:no-tools config)
+          (binding [tools/*provider-key-env* (:api-key-env config)]
+            (tools/get-tools)))
         (println "\n  Ready. Type 'exit' or 'quit' to stop.")
         (chat-loop config system-prompt)
         (finally
-          (tools/close-connections!))))))
+          (when-not (:no-tools config) (tools/close-connections!)))))))
