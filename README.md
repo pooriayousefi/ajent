@@ -10,6 +10,21 @@ provider, and model at startup. aJent discovers tools from the configured
 servers, sends their schemas to the model, and returns tool results to the
 model until it answers or reaches the turn limit.
 
+## New in 2.5.0 — GPT-6.3 Astra with MCP tools
+
+**Give [GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra)
+a code review task from your terminal.** With the Git and file servers enabled,
+Astra can inspect a diff, request the surrounding source, and use the results
+to explain a regression. aJent runs the tools, matches each result to its
+request, and sends the results back to Astra for the next step.
+
+Switch between Astra and a local model with the same persona and MCP
+configuration. aJent selects the OpenAI Responses API for Astra and keeps
+Chat Completions for existing providers.
+
+[Download aJent 2.5.0](https://github.com/pooriayousefi/ajent/releases/tag/2.5.0)
+· [Run Astra](#run-gpt-63-astra) · [Configure MCP servers](#mcp-servers)
+
 ## Quick start
 
 You need Java 17 or newer, Leiningen, Git, Make, and a C++20 compiler for the
@@ -42,18 +57,41 @@ For an existing checkout, initialize the nested submodules with
 aJent from the repository root so the `cfg/` files and relative server
 paths resolve. Type `exit` or `quit` to leave the console.
 
-### OpenAI
+### Run GPT-6.3 Astra
 
-Set `OPENAI_API_KEY` in the process environment. Use an API account with
-access to the selected model. Start with a chat-only session or use the
-second command after reviewing your configured MCP servers.
+Set `OPENAI_API_KEY` in your environment using an OpenAI API account with
+access to Astra. **OpenAI API usage is billed separately from ChatGPT Plus.**
+See [API pricing](https://openai.com/api/pricing/). Each tool round can
+trigger another model request.
+
+**Try a chat first.** With Java 17 or newer, unzip the release ZIP and run
+this command from the directory containing `ajent.jar` and `cfg/`. You can
+skip the native build and the local model server.
 
 ```sh
-lein run --provider openai --model gpt-6.3-astra --no-tools
-lein run --provider openai --model gpt-6.3-astra --agent code-reviewer
-lein run --provider openai --model gpt-6-luna --no-tools
-lein run --provider openai --model gpt-6-luna --agent code-reviewer
+java -jar ajent.jar --provider openai --model gpt-6.3-astra --no-tools
 ```
+
+**Review a local change.** From a source checkout, build the servers as shown
+in [Quick start](#quick-start). Review [the MCP configuration](cfg/mcp_servers.json)
+and enable only the tools you want to expose. Tool results, including source
+code returned by file or Git tools, are sent to OpenAI.
+
+```sh
+lein run --provider openai --model gpt-6.3-astra --agent code-reviewer
+```
+
+Try this prompt from the repository root, replacing the path with your own.
+
+> Review the unstaged changes in /absolute/path/to/repository. Read the
+> surrounding functions where needed. Report the highest-risk regression
+> first, cite the file and line, and suggest one test that would catch it.
+> Leave the working tree unchanged.
+
+The release ZIP starts with an empty MCP registry. For tool access, configure
+your own servers or use the source checkout above.
+
+#### Tune Astra and follow a tool call
 
 The [Astra preset](cfg/ai_providers.json) selects `"api": "responses"`.
 It uses medium reasoning effort, a 16,384-token output budget (including
@@ -66,6 +104,17 @@ It sends the current history, including opaque reasoning items, with each
 request. Tool outputs are matched using `call_id`. aJent executes local MCP
 tools through its existing approval and dispatch code. OpenAI-hosted tools
 are outside this adapter's scope.
+
+For a worked example, the [round-trip test](test/ajent/responses_test.clj)
+simulates two function calls in one response. It checks that the next request
+contains the original items in order and returns the right result for each ID.
+
+### Other OpenAI models
+
+```sh
+lein run --provider openai --model gpt-6-luna --no-tools
+lein run --provider openai --model gpt-6-luna --agent code-reviewer
+```
 
 The [Chat Completions adapter](src/ajent/chat_completions.clj) remains the
 default for all entries without an `api` setting. For OpenAI it uses
